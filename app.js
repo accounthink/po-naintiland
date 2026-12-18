@@ -79,8 +79,12 @@ const me = () => S.users[S.me.id] || {};
 const myRole = () => me().role || '';
 const isAdmin = () => !!S.me.id && S.cfg.adminUid === S.me.id;
 // Jenis transaksi. Inventaris memakai aturan persetujuan Inventaris; jenis lain memakai aturan umum.
-const JENIS = ['Material','Inventaris','Upah Tukang Borongan','Upah Buruh Harian','Biaya Fasum','Biaya Marketing'];
-const JCOLOR = {'Material':['rgba(15,138,140,.10)','#0a6c72'],'Inventaris':['rgba(232,162,58,.16)','#8a5a0b'],'Upah Tukang Borongan':['rgba(123,116,214,.14)','#4b44a8'],'Upah Buruh Harian':['rgba(240,107,181,.14)','#a3326f'],'Biaya Fasum':['rgba(63,163,77,.14)','#2e7a3a'],'Biaya Marketing':['rgba(43,98,217,.12)','#2b52a8']};
+const JENIS = ['Material','Inventaris','Upah Tukang Borongan','Upah Buruh Harian','Biaya Fasum','Biaya Marketing','Biaya Pajak & Persuratan','Biaya Angkut'];
+const JCOLOR = {'Material':['rgba(15,138,140,.10)','#0a6c72'],'Inventaris':['rgba(232,162,58,.16)','#8a5a0b'],'Upah Tukang Borongan':['rgba(123,116,214,.14)','#4b44a8'],'Upah Buruh Harian':['rgba(240,107,181,.14)','#a3326f'],'Biaya Fasum':['rgba(63,163,77,.14)','#2e7a3a'],'Biaya Marketing':['rgba(43,98,217,.12)','#2b52a8'],'Biaya Pajak & Persuratan':['rgba(150,110,60,.16)','#7a5320'],'Biaya Angkut':['rgba(90,100,120,.16)','#3e4a5e']};
+// Kode project. PO lama tanpa kode dikenali dari teks Project (memuat "Sofia" atau "Espri").
+const KODE = ['Sofia','Griya Espri'];
+const kodeOf = p => { if(p && KODE.includes(p.kode)) return p.kode; const t = String(p && p.project || '').toLowerCase(); return /sofia/.test(t) ? 'Sofia' : /espri/.test(t) ? 'Griya Espri' : ''; };
+const kodeLabel = k => k === 'all' ? 'Semua kode project' : k === '-' ? 'Tanpa kode project' : k;
 const jenisOf = p => JENIS.includes(p && p.jenis) ? p.jenis : 'Material';
 // Nama tampilan jabatan pengaju PO (ID internalnya tetap 'purchasing').
 const PURCH = 'Project & Material Control';
@@ -140,7 +144,7 @@ const updUser = (uid,patch) => write(() => fs.collection('users').doc(uid).updat
 const updCfg = patch => write(() => fs.collection('config').doc('app').update(patch), () => Object.assign(S.cfg, patch));
 
 /* ---------- mulai ---------- */
-const VERSION = '20.11-n2';
+const VERSION = '18.12-n2';
 function init(){
   const bs = document.querySelector('.brand small'); if(bs) bs.textContent = 'Purchase Order · v' + VERSION;
   route();
@@ -165,7 +169,7 @@ function init(){
 function seedDemo(){
   S.users.demo.name = 'Pengguna Demo';
   const mk = (n, st, jenis, project, supplier, items) => {
-    const d = {id:'d'+n, no:nextNo(today()), tanggal:today(), project, supplier, prioritas:'Normal', jenis, bank:'BCA', rek:'7890123456', an:supplier, items, ppnPct:0, catatan:DEF_NOTE, status:st,
+    const d = {id:'d'+n, no:nextNo(today()), tanggal:today(), kode:KODE[(n-1)%KODE.length], project, supplier, prioritas:'Normal', jenis, bank:'BCA', rek:'7890123456', an:supplier, items, ppnPct:0, catatan:DEF_NOTE, status:st,
       step:0, approvals:[], knows:[], rejected:null, flow:[], knowers:[], knowIds:[], createdBy:'demo', createdAt:Date.now()-n*1000, updatedAt:Date.now(), createdName:'Pengguna Demo', createdSig:''};
     if(st !== 'draft') Object.assign(d, submitFields(d));
     if(st === 'disetujui'){ d.step = d.flow.length; d.approvals = d.flow.map(l => ({levelId:l.id, title:l.title, by:'contoh', name:'Contoh '+l.title, sig:'', at:Date.now()})); }
@@ -260,7 +264,7 @@ function poTable(list, acts, emptyMsg, compact){
   return '<div class="tw"><table><thead><tr><th>No. PO</th>'+(compact?'':'<th>Tanggal</th>')+'<th>Project</th>'+(compact?'':'<th>Supplier</th>')+'<th class="num">Total</th><th>Status</th>'+(acts?'<th></th>':'')+'</tr></thead><tbody>'+
   list.map(po => '<tr><td><button class="pono" data-act="view" data-id="'+esc(po.id)+'">'+esc(po.no)+'</button></td>'+
     (compact?'':'<td style="white-space:nowrap">'+esc(tgl(po.tanggal))+'</td>')+
-    '<td>'+esc(po.project)+(compact?'<br><span style="font-size:11.5px;color:var(--ink2);white-space:nowrap">'+esc(po.supplier)+'</span>':'')+'</td>'+
+    '<td>'+(kodeOf(po)?'<span style="font-size:11px;font-weight:600;color:var(--teal-d)">'+esc(kodeOf(po))+'</span><br>':'')+esc(po.project)+(compact?'<br><span style="font-size:11.5px;color:var(--ink2);white-space:nowrap">'+esc(po.supplier)+'</span>':'')+'</td>'+
     (compact?'':'<td>'+esc(po.supplier)+'</td>')+'<td class="num">'+rp(calc(po).total)+'</td><td>'+stPill(po)+'</td>'+(acts?'<td>'+rowActs(po)+'</td>':'')+'</tr>').join('')+'</tbody></table></div>';
 }
 function vDash(){
@@ -282,7 +286,7 @@ function vDash(){
   '<div class="cta"><i class="a"></i><i class="b"></i><i class="c"></i><i class="d"></i><small>'+cta[0]+'</small><h3>'+esc(cta[1])+'</h3><button class="pill" data-act="'+cta[3]+'">'+cta[2]+'</button></div>'+
   '</div></div>';
 }
-function filtered(){ const q = S.q.trim().toLowerCase(); return sorted().filter(p => (!S.fs || eff(p) === S.fs) && (!q || [p.no,p.project,p.supplier].join(' ').toLowerCase().includes(q))); }
+function filtered(){ const q = S.q.trim().toLowerCase(); return sorted().filter(p => (!S.fs || eff(p) === S.fs) && (!q || [p.no,kodeOf(p),p.project,p.supplier].join(' ').toLowerCase().includes(q))); }
 function vList(){
   return '<div class="card"><div class="chead"><div class="filters"><input type="text" id="q" placeholder="Cari no. PO, project, supplier…" value="'+esc(S.q)+'"><select id="fs"><option value="">Semua status</option>'+
     [['draft','Draft'],['diajukan','Menunggu persetujuan'],['disetujui','Disetujui'],['ditolak','Ditolak']].map(o => '<option value="'+o[0]+'"'+(S.fs===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div>'+
@@ -299,7 +303,9 @@ function vAppr(){
 // Nama klien = kolom Project. Dikelompokkan tanpa membedakan huruf besar-kecil dan spasi berlebih.
 const clientKey=p=>String(p.project||'').trim().replace(/\s+/g,' ').toLowerCase()||'(tanpa nama)';
 function rekap(){
-  const m=S.rm||today().slice(0,7),month=S.pos.filter(p=>done(p)&&String(p.tanggal||'').slice(0,7)===m)
+  // Rekap selalu untuk satu kode project (bawaan: kode pertama), atau semua bila dipilih.
+  const kk=S.rkode||KODE[0],inK=p=>kk==='all'||(kk==='-'?!kodeOf(p):kodeOf(p)===kk);
+  const m=S.rm||today().slice(0,7),all=m==='all',month=S.pos.filter(p=>done(p)&&inK(p)&&(all||String(p.tanggal||'').slice(0,7)===m))
     .sort((a,b)=>String(a.tanggal).localeCompare(String(b.tanggal))||String(a.no).localeCompare(String(b.no)));
   // Satu kelompok per klien; di dalamnya dipisah per jenis transaksi.
   const cmap={},J=()=>({rows:[],po:0,ppn:0,ong:0,total:0});
@@ -315,15 +321,22 @@ function rekap(){
   // Daftar PO yang memakai ongkos kirim bulan ini, diurutkan per klien.
   const ongList=month.filter(p=>(!ck||clientKey(p)===ck)&&calc(p).ongkir>0).sort((a,b)=>cmap[clientKey(a)].name.localeCompare(cmap[clientKey(b)].name)||String(a.tanggal).localeCompare(String(b.tanggal)));
   // Total per bulan sepanjang tahun yang dipilih (ikut filter klien), dipisah per jenis transaksi.
-  const yr=m.slice(0,4),months12=Array.from({length:12},(_,i)=>({m:yr+'-'+String(i+1).padStart(2,'0'),by:{},ong:0,po:0,total:0}));
-  S.pos.filter(p=>done(p)&&String(p.tanggal||'').slice(0,4)===yr&&(!ck||clientKey(p)===ck)).forEach(p=>{const r=months12[+String(p.tanggal).slice(5,7)-1];if(!r)return;const c=calc(p),jn=jenisOf(p);r.po++;r.ong+=c.ongkir;r.total+=c.total;r.by[jn]=(r.by[jn]||0)+c.total});
+  // Mode "Semua bulan": satu baris untuk setiap bulan yang punya transaksi, dari yang terlama.
+  const yr=all?'':m.slice(0,4),src=S.pos.filter(p=>done(p)&&inK(p)&&/^\d{4}-\d{2}/.test(String(p.tanggal||''))&&(all||String(p.tanggal).slice(0,4)===yr)&&(!ck||clientKey(p)===ck));
+  const mk=x=>({m:x,by:{},ong:0,po:0,total:0});
+  const months12=all?[...new Set(src.map(p=>String(p.tanggal).slice(0,7)))].sort().map(mk):Array.from({length:12},(_,i)=>mk(yr+'-'+String(i+1).padStart(2,'0')));
+  const mi={};months12.forEach(r=>mi[r.m]=r);
+  src.forEach(p=>{const r=mi[String(p.tanggal).slice(0,7)];if(!r)return;const c=calc(p),jn=jenisOf(p);r.po++;r.ong+=c.ongkir;r.total+=c.total;r.by[jn]=(r.by[jn]||0)+c.total});
   // Jenis yang muncul di bulan ini / tahun ini; Material selalu ditampilkan bila tidak ada data.
   const jMonth=JENIS.filter(j=>T.by[j]),jYear=JENIS.filter(j=>T.by[j]||months12.some(r=>r.by[j]));
-  return {m,clients,shown,ck,cname,T,yr,months12,ongList,cmap,jMonth:jMonth.length?jMonth:['Material'],jYear:jYear.length?jYear:['Material']};
+  return {kk,m,all,clients,shown,ck,cname,T,yr,months12,ongList,cmap,jMonth:jMonth.length?jMonth:['Material'],jYear:jYear.length?jYear:['Material']};
 }
-const blnLabel=m=>BULAN[+m.slice(5,7)-1]+' '+m.slice(0,4);
+const blnLabel=m=>m==='all'?'Semua bulan':BULAN[+m.slice(5,7)-1]+' '+m.slice(0,4);
+// Tanggal singkat di tabel rekap; mode semua bulan ikut menampilkan tahun.
+const dRk=(p,all)=>{const t=String(p.tanggal||'');return t.slice(8,10)+'/'+t.slice(5,7)+(all?'/'+t.slice(2,4):'')};
 function vRekap(){
-  const {m,clients,shown,ck,cname,T,ongList,cmap,jMonth}=rekap();
+  const {kk,m,all,clients,shown,ck,cname,T,ongList,cmap,jMonth,jYear,months12}=rekap(),KL=kodeLabel(kk);
+  const noKode=S.pos.some(p=>done(p)&&!kodeOf(p));
   const months=[...new Set(S.pos.map(p=>String(p.tanggal||'').slice(0,7)).filter(x=>/^\d{4}-\d{2}$/.test(x)).concat(today().slice(0,7),m))].sort().reverse();
   const TI=['t1','t3','t2','t4'],tile=(c,ic,l,v)=>'<div class="card tile"><div class="ticon '+c+'">'+ic+'</div><div><small>'+l+'</small><strong style="font-size:20px">'+rp(v)+'</strong></div></div>';
   const sub=t=>'<br><span style="font-size:11.5px;color:var(--ink2)">'+t+'</span>';
@@ -334,40 +347,49 @@ function vRekap(){
     '<div class="tw"><table><thead><tr><th>Tgl</th><th>No. PO</th><th>Uraian</th><th>Jenis</th><th class="num">Qty</th><th class="num">Harga</th><th class="num">Jumlah</th></tr></thead><tbody>'+
     JENIS.filter(jn=>c.j[jn]).map(jn=>{const q=c.j[jn];
       return '<tr><td colspan="7" style="background:'+JCOLOR[jn][0]+';font-weight:600;padding:9px 10px">'+esc(jn)+' <span style="font-weight:400;color:var(--ink2);font-size:12px">· '+q.rows.length+' item</span></td></tr>'+
-      q.rows.map(r=>'<tr><td style="white-space:nowrap">'+esc(String(r.p.tanggal||'').slice(8,10)+'/'+String(r.p.tanggal||'').slice(5,7))+'</td><td><button class="pono" data-act="view" data-id="'+esc(r.p.id)+'">'+esc(r.p.no)+'</button></td><td>'+esc(r.i.nama)+sub(esc(r.p.supplier))+'</td><td>'+pill(r.jenis)+'</td><td class="num">'+qtyf(r.i.qty)+' '+esc(r.i.satuan)+'</td><td class="num">'+rp(r.i.harga)+'</td><td class="num">'+rp(r.i.jumlah)+'</td></tr>').join('')+
+      q.rows.map(r=>'<tr><td style="white-space:nowrap">'+esc(dRk(r.p,all))+'</td><td><button class="pono" data-act="view" data-id="'+esc(r.p.id)+'">'+esc(r.p.no)+'</button></td><td>'+esc(r.i.nama)+sub(esc(r.p.supplier))+'</td><td>'+pill(r.jenis)+'</td><td class="num">'+qtyf(r.i.qty)+' '+esc(r.i.satuan)+'</td><td class="num">'+rp(r.i.harga)+'</td><td class="num">'+rp(r.i.jumlah)+'</td></tr>').join('')+
       (q.ppn?'<tr><td colspan="6" class="num">PPN</td><td class="num">'+rp(q.ppn)+'</td></tr>':'')+
       (q.ong?'<tr><td colspan="6" class="num">Ongkos kirim</td><td class="num">'+rp(q.ong)+'</td></tr>':'')+
       '<tr><td colspan="6" class="num">Subtotal '+esc(jn)+'</td><td class="num"><b>'+rp(q.total)+'</b></td></tr>'}).join('')+
     '<tr><td colspan="6" class="num"><b>Total '+esc(c.name)+'</b></td><td class="num"><b>'+rp(c.total)+'</b></td></tr></tbody></table></div></div>';
-  const per=!ck&&clients.length>1?'<div class="card"><div class="chead"><h2>Ringkasan per klien · '+esc(blnLabel(m))+'</h2></div>'+
+  const per=!ck&&clients.length>1?'<div class="card"><div class="chead"><h2>Ringkasan per klien · '+esc(KL)+' · '+esc(blnLabel(m))+'</h2></div>'+
     '<div class="tw"><table><thead><tr><th>Klien / project</th><th class="num">PO</th>'+jMonth.map(j=>'<th class="num">'+esc(j)+'</th>').join('')+'<th class="num">Ongkir</th><th class="num">Total</th></tr></thead><tbody>'+
     clients.map(c=>'<tr><td><button class="pono" data-act="rkc" data-k="'+esc(c.key)+'">'+esc(c.name)+'</button>'+sub(c.item+' item')+'</td><td class="num">'+c.po+'</td>'+jMonth.map(j=>'<td class="num">'+(c.by[j]?rp(c.by[j]):'-')+'</td>').join('')+'<td class="num">'+(c.ong?rp(c.ong):'-')+'</td><td class="num"><b>'+rp(c.total)+'</b></td></tr>').join('')+
     '</tbody></table></div><div style="font-size:12px;color:var(--ink2);margin-top:10px">Klik nama klien untuk melihat rincian klien itu saja. Ongkir sudah termasuk di kolom jenis transaksinya.</div></div>':'';
+  // Mode semua bulan: ringkasan total per bulan; klik bulan untuk membuka rekap bulan itu.
+  const G={po:0,ong:0,total:0,by:{}};months12.forEach(x=>{G.po+=x.po;G.ong+=x.ong;G.total+=x.total;jYear.forEach(j=>G.by[j]=(G.by[j]||0)+(x.by[j]||0))});
+  const money=v=>v?rp(v):'-';
+  const perBln=all&&months12.length?'<div class="card"><div class="chead"><h2>Ringkasan per bulan · '+esc(KL)+(ck?' · '+esc(cname):'')+'</h2><b style="font-weight:600">'+rp(G.total)+'</b></div>'+
+    '<div class="tw"><table><thead><tr><th>Bulan</th><th class="num">PO</th>'+jYear.map(j=>'<th class="num">'+esc(j)+'</th>').join('')+'<th class="num">Ongkir</th><th class="num">Total</th></tr></thead><tbody>'+
+    months12.map(x=>'<tr><td><button class="pono" data-act="rkm" data-m="'+esc(x.m)+'">'+esc(blnLabel(x.m))+'</button></td><td class="num">'+x.po+'</td>'+jYear.map(j=>'<td class="num">'+money(x.by[j])+'</td>').join('')+'<td class="num">'+money(x.ong)+'</td><td class="num"><b>'+rp(x.total)+'</b></td></tr>').join('')+
+    '<tr><td><b>Total semua bulan</b></td><td class="num"><b>'+G.po+'</b></td>'+jYear.map(j=>'<td class="num"><b>'+rp(G.by[j])+'</b></td>').join('')+'<td class="num"><b>'+rp(G.ong)+'</b></td><td class="num"><b>'+rp(G.total)+'</b></td></tr>'+
+    '</tbody></table></div><div style="font-size:12px;color:var(--ink2);margin-top:10px">Klik nama bulan untuk membuka rekap bulan itu saja.</div></div>':'';
   // Rekap ongkos kirim bulan ini: per PO, dikelompokkan per klien.
-  const ong='<div class="card"><div class="chead"><h2>Ongkos kirim · '+esc(blnLabel(m))+(ck?' · '+esc(cname):'')+'</h2><b style="font-weight:600">'+rp(T.ong)+'</b></div>'+(ongList.length?
+  const ong='<div class="card"><div class="chead"><h2>Ongkos kirim · '+esc(KL)+' · '+esc(blnLabel(m))+(ck?' · '+esc(cname):'')+'</h2><b style="font-weight:600">'+rp(T.ong)+'</b></div>'+(ongList.length?
     '<div class="tw"><table><thead><tr><th>Klien</th><th>Tgl</th><th>No. PO</th><th>Supplier</th><th>Jenis</th><th class="num">Ongkos kirim</th></tr></thead><tbody>'+
     ongList.map((p,n)=>{const k=clientKey(p),first=!n||clientKey(ongList[n-1])!==k;
-      return '<tr><td>'+(first?'<b style="font-weight:600">'+esc(cmap[k].name)+'</b>':'')+'</td><td style="white-space:nowrap">'+esc(String(p.tanggal||'').slice(8,10)+'/'+String(p.tanggal||'').slice(5,7))+'</td><td><button class="pono" data-act="view" data-id="'+esc(p.id)+'">'+esc(p.no)+'</button></td><td>'+esc(p.supplier)+'</td><td>'+pill(jenisOf(p))+'</td><td class="num">'+rp(calc(p).ongkir)+'</td></tr>'}).join('')+
+      return '<tr><td>'+(first?'<b style="font-weight:600">'+esc(cmap[k].name)+'</b>':'')+'</td><td style="white-space:nowrap">'+esc(dRk(p,all))+'</td><td><button class="pono" data-act="view" data-id="'+esc(p.id)+'">'+esc(p.no)+'</button></td><td>'+esc(p.supplier)+'</td><td>'+pill(jenisOf(p))+'</td><td class="num">'+rp(calc(p).ongkir)+'</td></tr>'}).join('')+
     '<tr><td colspan="5" class="num"><b>Total ongkos kirim</b></td><td class="num"><b>'+rp(T.ong)+'</b></td></tr></tbody></table></div>'
-    :'<div class="empty">Tidak ada ongkos kirim pada '+esc(blnLabel(m))+(ck?' untuk '+esc(cname):'')+'.</div>')+'</div>';
-  return '<div class="col"><div class="card"><div class="chead" style="margin:0"><div class="filters"><select id="rm">'+months.map(x=>'<option value="'+x+'"'+(x===m?' selected':'')+'>'+blnLabel(x)+'</option>').join('')+'</select>'+
+    :'<div class="empty">Tidak ada ongkos kirim'+(all?'':' pada '+esc(blnLabel(m)))+(ck?' untuk '+esc(cname):'')+'.</div>')+'</div>';
+  return '<div class="col"><div class="card"><div class="chead" style="margin:0"><div class="filters"><select id="rkode" title="Kode project">'+
+    KODE.concat(noKode?['-']:[],['all']).map(x=>'<option value="'+esc(x)+'"'+(x===kk?' selected':'')+'>'+esc(x==='all'||x==='-'?kodeLabel(x):'Kode project: '+x)+'</option>').join('')+'</select><select id="rm"><option value="all"'+(all?' selected':'')+'>Semua bulan (keseluruhan)</option>'+months.filter(x=>x!=='all').map(x=>'<option value="'+x+'"'+(x===m?' selected':'')+'>'+blnLabel(x)+'</option>').join('')+'</select>'+
     '<select id="rk"><option value="">Semua klien</option>'+clients.map(c=>'<option value="'+esc(c.key)+'"'+(c.key===ck?' selected':'')+'>'+esc(c.name)+'</option>').join('')+'</select>'+
     (ck?'<button class="btn" data-act="rkall">Semua klien</button>':'')+'</div><button class="btn" data-act="csv">'+IC.dl+'Unduh rekap (Excel)</button></div>'+
-    '<div style="font-size:12px;color:var(--ink2);margin-top:10px">Berisi PO yang sudah disetujui penuh pada bulan yang dipilih, dirinci per klien (kolom Project) dan per jenis transaksi. Jumlah sudah dipotong diskon; total sudah termasuk PPN dan ongkos kirim.</div></div>'+
-    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:20px">'+jMonth.map((j,i)=>tile(TI[i%2===0?0:1],i%2===0?IC.box:IC.rekap,esc(j),T.by[j]||0)).join('')+tile('t2',IC.clock,'Ongkos kirim',T.ong)+tile('t4',IC.coin,ck?'Total '+esc(cname):'Total bulan ini',T.total)+'</div>'+
-    per+ong+(shown.length?shown.map(card).join(''):'<div class="card empty">Belum ada transaksi yang disetujui pada '+esc(blnLabel(m))+'.</div>')+'</div>';
+    '<div style="font-size:12px;color:var(--ink2);margin-top:10px">Rekap <b>'+esc(KL)+'</b>: berisi PO yang sudah disetujui penuh pada '+(all?'<b>semua bulan</b>':'bulan yang dipilih')+', dirinci per klien (kolom Project) dan per jenis transaksi. Jumlah sudah dipotong diskon; total sudah termasuk PPN dan ongkos kirim.</div></div>'+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:20px">'+jMonth.map((j,i)=>tile(TI[i%2===0?0:1],i%2===0?IC.box:IC.rekap,esc(j),T.by[j]||0)).join('')+tile('t2',IC.clock,'Ongkos kirim',T.ong)+tile('t4',IC.coin,ck?'Total '+esc(cname):'Total '+esc(kk==='all'?(all?'semua bulan':'bulan ini'):KL+(all?' (semua bulan)':'')),T.total)+'</div>'+
+    perBln+per+ong+(shown.length?shown.map(card).join(''):'<div class="card empty">Belum ada transaksi '+esc(KL)+' yang disetujui'+(all?'':' pada '+esc(blnLabel(m)))+'.</div>')+'</div>';
 }
 function loadExcel(){return window.ExcelJS?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';s.onload=()=>ok();s.onerror=()=>no(new Error('exceljs'));document.head.appendChild(s)})}
 async function rekapXLSX(){
   await loadExcel();
-  const {m,clients,shown,ck,cname,T,yr,months12,ongList,cmap,jMonth,jYear}=rekap(),bl=blnLabel(m),wb=new ExcelJS.Workbook();wb.creator='Dashboard PO Naintiland';
+  const {kk,m,all,clients,shown,ck,cname,T,yr,months12,ongList,cmap,jMonth,jYear}=rekap(),bl=blnLabel(m),wb=new ExcelJS.Workbook();wb.creator='Dashboard PO Naintiland';
   const thin={style:'thin',color:{argb:'FFBFBFBF'}},box={top:thin,left:thin,bottom:thin,right:thin},fill=c=>({type:'pattern',pattern:'solid',fgColor:{argb:c}}),NF='#,##0;-#,##0;"-"',
     H=['No','Tanggal','No. PO','Supplier','Uraian','Qty','Satuan','Harga Satuan (Rp)','Diskon (Rp)','Jumlah (Rp)'],AL=['center','center','left','left','left','center','center','right','right','right'],NC=H.length,L='J';
   const COL=n=>String.fromCharCode(64+n);
   const sheet=(name,orient,widths)=>{const w=wb.addWorksheet(name.slice(0,31),{views:[{showGridLines:false}],pageSetup:{orientation:orient,paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0,margins:{left:.4,right:.4,top:.5,bottom:.5,header:.2,footer:.2}}});w.columns=widths.map(x=>({width:x}));return w};
   const band=(w,r,n,text,st)=>{w.mergeCells(r,1,r,n);const c=w.getCell(r,1);c.value=text;Object.assign(c,st);return c};
   const head=(w,r,labels)=>{labels.forEach((h,i)=>{const c=w.getCell(r,i+1);c.value=h;c.font={bold:true,color:{argb:'FFFFFFFF'},size:10};c.fill=fill('FF4A442A');c.alignment={horizontal:'center',vertical:'middle',wrapText:true};c.border=box});w.getRow(r).height=24};
-  const title=(w,n,t2)=>{band(w,1,n,'NAINTILAND',{font:{bold:true,size:14,color:{argb:'FF1F3864'}}});w.getRow(1).height=22;
+  const title=(w,n,t2)=>{band(w,1,n,'NAINTILAND — '+kodeLabel(kk).toUpperCase(),{font:{bold:true,size:14,color:{argb:'FF1F3864'}}});w.getRow(1).height=22;
     band(w,2,n,t2,{font:{bold:true,size:12}});
     band(w,3,n,'Berisi PO yang sudah disetujui penuh, berdasarkan tanggal PO. Jumlah sudah dipotong diskon; total termasuk PPN dan ongkos kirim.',{font:{italic:true,size:9,color:{argb:'FF7F7F7F'}}});return 5};
   const tag=ck?'  ·  '+cname.toUpperCase():'';
@@ -375,7 +397,7 @@ async function rekapXLSX(){
   jMonth.forEach(jn=>{
     const ws=sheet(jn,'landscape',[5,12,17,22,36,8,9,16,14,18]);let r=title(ws,NC,'REKAP '+jn.toUpperCase()+' PER KLIEN — '+bl.toUpperCase()+tag);
     const list=shown.filter(c=>c.j[jn]),totals=[];
-    if(!list.length){band(ws,r,NC,'Tidak ada transaksi '+jn.toLowerCase()+' yang disetujui pada '+bl+'.',{font:{italic:true,size:10,color:{argb:'FF7F7F7F'}}});r+=2}
+    if(!list.length){band(ws,r,NC,'Tidak ada transaksi '+jn.toLowerCase()+' yang disetujui'+(all?'':' pada '+bl)+'.',{font:{italic:true,size:10,color:{argb:'FF7F7F7F'}}});r+=2}
     list.forEach(c=>{const q=c.j[jn];
       band(ws,r,NC,'KLIEN: '+c.name.toUpperCase()+'  ·  '+q.po+' PO  ·  '+q.rows.length+' item',{font:{bold:true,size:11,color:{argb:'FF0A6C72'}}});ws.getRow(r).height=20;r++;
       head(ws,r,H);r++;const first=r;
@@ -405,14 +427,14 @@ async function rekapXLSX(){
   let f0=q;shown.forEach((c,n)=>row([n+1,c.name,c.po].concat(cols.map(j=>c.by[j]||0),[c.ong,Object.assign(tot(),{result:c.total})])));
   sumRow(f0,q-1,q,'TOTAL '+bl.toUpperCase());q+=1;
   band(w2,q,nc,'Ongkir sudah termasuk di kolom jenis transaksinya; kolom Ongkir menunjukkan bagiannya. Total = jumlah semua kolom jenis transaksi.',{font:{italic:true,size:8,color:{argb:'FF7F7F7F'}}});q+=2;
-  band(w2,q,nc,'B. TOTAL PER BULAN — TAHUN '+yr+(ck?' · '+cname.toUpperCase():''),{font:{bold:true,size:11,color:{argb:'FF0A6C72'}}});q++;
+  band(w2,q,nc,'B. TOTAL PER BULAN — '+(all?'SEMUA BULAN':'TAHUN '+yr)+(ck?' · '+cname.toUpperCase():''),{font:{bold:true,size:11,color:{argb:'FF0A6C72'}}});q++;
   head(w2,q,['No','Bulan','PO'].concat(HS));q++;
   f0=q;months12.forEach((x,n)=>row([n+1,blnLabel(x.m),x.po].concat(cols.map(j=>x.by[j]||0),[x.ong,Object.assign(tot(),{result:x.total})]),x.m===m));
-  sumRow(f0,q-1,q,'TOTAL TAHUN '+yr);
+  sumRow(f0,q-1,q,all?'TOTAL SEMUA BULAN':'TOTAL TAHUN '+yr);
   // Lembar Ongkos Kirim: setiap PO yang memakai ongkir bulan ini, dikelompokkan per klien.
   const w3=sheet('Ongkos Kirim','portrait',[5,30,12,17,24,20,18]);let o=title(w3,7,'REKAP ONGKOS KIRIM — '+bl.toUpperCase()+tag);
   const ot=[];
-  if(!ongList.length){band(w3,o,7,'Tidak ada ongkos kirim pada '+bl+'.',{font:{italic:true,size:10,color:{argb:'FF7F7F7F'}}});o+=2}
+  if(!ongList.length){band(w3,o,7,'Tidak ada ongkos kirim'+(all?'':' pada '+bl)+'.',{font:{italic:true,size:10,color:{argb:'FF7F7F7F'}}});o+=2}
   else{head(w3,o,['No','Klien / Project','Tanggal','No. PO','Supplier','Jenis','Ongkir (Rp)']);o++;
     let n=0,k0=null,g0=o;
     const close=()=>{w3.mergeCells(o,1,o,6);Object.assign(w3.getCell(o,1),{value:'Subtotal '+cmap[k0].name,font:{bold:true,size:10},alignment:{horizontal:'right'}});
@@ -427,7 +449,7 @@ async function rekapXLSX(){
   const og=w3.getCell(o,7);og.value=ot.length?{formula:ot.join('+'),result:T.ong}:0;og.numFmt=NF;og.font={bold:true,size:11,color:{argb:'FFFFFFFF'}};og.alignment={horizontal:'right'};
   wb.views=[{activeTab:0}];
   const buf=await wb.xlsx.writeBuffer();
-  return {name:'Rekap-Pembelian-'+m+(ck?'-'+cname.replace(/[^\w-]+/g,'_').slice(0,40):'')+'.xlsx',blob:new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})};
+  return {name:'Rekap-'+kodeLabel(kk).replace(/[^\w-]+/g,'-')+'-'+(all?'Semua-Bulan':m)+(ck?'-'+cname.replace(/[^\w-]+/g,'_').slice(0,40):'')+'.xlsx',blob:new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})};
 }
 async function doCSV(btn){ btn.disabled = true; try { const r = await rekapXLSX(); await saveFile(r.name, r.blob); } catch(e){ console.error(e); toast(e && e.code === 'declined' ? 'Unduhan dibatalkan.' : e && e.code ? 'Unduhan tidak tersedia di tampilan ini.' : 'Gagal membuat file Excel. Periksa koneksi internet lalu coba lagi.'); } btn.disabled = false; }
 /* ----- pengaturan (admin) ----- */
@@ -457,7 +479,7 @@ function setHTML(){
     W.jabatan.map((l,i) => '<div class="lv"><span>Tingkat '+(i+1)+'</span><input type="text" data-jb="'+i+'" value="'+esc(l.title)+'" maxlength="40" placeholder="Nama jabatan"><button class="x" data-act="jbdel" data-i="'+i+'" title="Hapus">×</button></div>').join('')+
     '<button class="btn sm" data-act="jbadd">+ Tambah jabatan</button>'+
     '<div class="note" style="margin-top:26px">Tiap baris adalah satu rentang nominal. Jabatan <b>Menyetujui</b> harus menekan Setujui secara berurutan sebelum PO bisa diunduh. Jabatan <b>Mengetahui</b> wajib menekan Mengetahui (kapan saja setelah PO diajukan); tanpa itu PO belum bisa diunduh. "Sampai (Rp)" adalah batas atas rentang; rentangnya mulai dari atas batas baris sebelumnya (lihat keterangan di bawah tiap angka). Kosongkan untuk rentang tanpa batas atas.</div>'+
-    table('rules', 'Aturan nominal — Material & transaksi lainnya', 'Berlaku untuk semua jenis transaksi selain Inventaris: Material, Upah Tukang Borongan, Upah Buruh Harian, Biaya Fasum, dan Biaya Marketing.')+
+    table('rules', 'Aturan nominal — Material & transaksi lainnya', 'Berlaku untuk semua jenis transaksi selain Inventaris: Material, Upah Tukang Borongan, Upah Buruh Harian, Biaya Fasum, Biaya Marketing, Biaya Pajak & Persuratan, dan Biaya Angkut.')+
     table('rulesInv', 'Aturan nominal — pembelian Inventaris', 'Berlaku untuk PO dengan Jenis transaksi <b>Inventaris</b>. Untuk batas "X ke atas", baris sebelumnya diisi X dikurangi 1 (mis. 24999999 untuk "25 juta ke atas", 99999999 untuk "100 juta ke atas").')+
     '<div class="mfoot" style="justify-content:flex-end;margin-top:22px"><button class="btn p" data-act="setsave">Simpan pengaturan</button></div>';
 }
@@ -499,11 +521,12 @@ function openForm(po){
   F = po ? clone(po) : {id:null, no:'', tanggal:today(), project:'', supplier:'', vendor:'', prioritas:'Normal', jenis:'Material', bank:'', rek:'', an:'', items:[blankItem()], ppnPct:0, ongkir:0, catatan:DEF_NOTE, status:'draft'};
   if(!po) F.no = nextNo(F.tanggal);
   F.items = F.items.map(i => ({...i, diskon: num(i.diskon) ? i.diskon : ''}));
+  F.kode = kodeOf(F);
   const had = po && (po.approvals||[]).length;
   modal('<h2>'+(po?'Edit':'Form')+' Pengajuan PO</h2><div class="sub">Diisi oleh '+esc(PURCH)+'. Simpan sebagai draft atau langsung ajukan untuk persetujuan.</div>'+
     (had ? '<div class="note warn">PO ini sudah punya persetujuan. Menyimpan perubahan akan mengulang proses persetujuan dari awal.</div>' : '')+
     '<div class="fg"><div><label>No. PO</label><input type="text" id="fNo" maxlength="30" value="'+esc(F.no)+'" title="Terisi otomatis, boleh diubah"></div><div><label>Tanggal</label><input type="date" id="fTgl" value="'+esc(F.tanggal)+'"></div><div><label>Prioritas</label><select id="fPri">'+['Normal','Urgent','Sangat Urgent'].map(p => '<option'+(F.prioritas===p?' selected':'')+'>'+p+'</option>').join('')+'</select></div>'+
-    '<div><label>Project</label><input type="text" id="fPro" value="'+esc(F.project)+'" placeholder="Nama project / klien"></div><div><label>Supplier</label><input type="text" id="fSup" value="'+esc(F.supplier)+'" placeholder="Nama supplier"></div><div><label>Vendor <span style="font-weight:400">(opsional)</span></label><input type="text" id="fVen" maxlength="60" list="venList" value="'+esc(F.vendor)+'" placeholder="Nama vendor"><datalist id="venList">'+[...new Set(S.pos.map(p=>String(p.vendor||'').trim()).filter(Boolean))].sort().map(v=>'<option value="'+esc(v)+'">').join('')+'</datalist></div><div><label>Jenis transaksi</label><select id="fJen">'+JENIS.map(j => '<option'+(jenisOf(F)===j?' selected':'')+'>'+j+'</option>').join('')+'</select></div><div><label>Bank supplier</label><input type="text" id="fBank" maxlength="30" value="'+esc(F.bank)+'" placeholder="mis. BCA"></div><div><label>No. rekening supplier</label><input type="text" id="fRek" maxlength="40" inputmode="numeric" value="'+esc(F.rek)+'" placeholder="Tercetak di PO"></div><div><label>Atas nama</label><input type="text" id="fAn" maxlength="60" value="'+esc(F.an)+'" placeholder="Nama pemilik rekening"></div></div>'+
+    '<div><label>Kode project</label><select id="fKode"><option value="">— Pilih kode project —</option>'+KODE.map(k => '<option'+(F.kode===k?' selected':'')+'>'+k+'</option>').join('')+'</select></div><div><label>Project</label><input type="text" id="fPro" value="'+esc(F.project)+'" placeholder="Nama project / klien"></div><div><label>Supplier</label><input type="text" id="fSup" value="'+esc(F.supplier)+'" placeholder="Nama supplier"></div><div><label>Vendor <span style="font-weight:400">(opsional)</span></label><input type="text" id="fVen" maxlength="60" list="venList" value="'+esc(F.vendor)+'" placeholder="Nama vendor"><datalist id="venList">'+[...new Set(S.pos.map(p=>String(p.vendor||'').trim()).filter(Boolean))].sort().map(v=>'<option value="'+esc(v)+'">').join('')+'</datalist></div><div><label>Jenis transaksi</label><select id="fJen">'+JENIS.map(j => '<option'+(jenisOf(F)===j?' selected':'')+'>'+j+'</option>').join('')+'</select></div><div><label>Bank supplier</label><input type="text" id="fBank" maxlength="30" value="'+esc(F.bank)+'" placeholder="mis. BCA"></div><div><label>No. rekening supplier</label><input type="text" id="fRek" maxlength="40" inputmode="numeric" value="'+esc(F.rek)+'" placeholder="Tercetak di PO"></div><div><label>Atas nama</label><input type="text" id="fAn" maxlength="60" value="'+esc(F.an)+'" placeholder="Nama pemilik rekening"></div></div>'+
     '<div class="tw"><table class="items" style="min-width:760px"><thead><tr><th>Uraian / nama barang</th><th>Qty</th><th>Satuan</th><th>Harga satuan</th><th>Diskon (Rp)</th><th class="num">Jumlah</th><th>Keterangan</th><th></th></tr></thead><tbody id="fItems">'+F.items.map(itemRow).join('')+'</tbody></table></div>'+
     '<button class="btn sm" data-act="rowadd" style="margin-top:8px">+ Tambah baris</button>'+
     '<div class="tot"><div style="flex:1;min-width:240px"><label>Catatan</label><textarea id="fCat" rows="3">'+esc(F.catatan)+'</textarea><div class="flowhint" id="fFlow"></div></div><div class="sum"><div><span>Subtotal</span><b id="sSub"></b></div><div><span><input type="checkbox" id="fPpn"'+(num(F.ppnPct)?' checked':'')+' style="width:auto"> PPN 11%</span><b id="sPpn"></b></div><div style="align-items:center"><span>Ongkos kirim</span><input class="n" type="number" min="0" step="any" id="fOng" value="'+(num(F.ongkir)||'')+'" placeholder="0" style="width:150px;text-align:right;padding:6px 10px"></div><div class="g"><span>TOTAL</span><span id="sTot"></span></div></div></div>'+
@@ -512,7 +535,7 @@ function openForm(po){
 }
 function fillRek(){const s=$('#fSup').value.trim().toLowerCase();if(!s||$('#fRek').value.trim())return;const p=sorted().find(x=>x.rek&&String(x.supplier||'').trim().toLowerCase()===s&&x.id!==F.id);if(p){$('#fBank').value=p.bank||'';$('#fRek').value=p.rek||'';$('#fAn').value=p.an||'';toast('Rekening '+p.supplier+' diisi otomatis dari PO sebelumnya.')}}
 function readForm(){
-  F.no = $('#fNo').value.trim(); F.tanggal = $('#fTgl').value || today(); F.prioritas = $('#fPri').value; F.jenis = $('#fJen').value; F.bank = $('#fBank').value.trim(); F.rek = $('#fRek').value.trim(); F.an = $('#fAn').value.trim(); F.project = $('#fPro').value.trim(); F.supplier = $('#fSup').value.trim(); F.vendor = $('#fVen').value.trim(); F.catatan = $('#fCat').value.trim(); F.ppnPct = $('#fPpn').checked ? 11 : 0; F.ongkir = Math.max(0, num($('#fOng').value));
+  F.no = $('#fNo').value.trim(); F.tanggal = $('#fTgl').value || today(); F.prioritas = $('#fPri').value; F.kode = $('#fKode').value; F.jenis = $('#fJen').value; F.bank = $('#fBank').value.trim(); F.rek = $('#fRek').value.trim(); F.an = $('#fAn').value.trim(); F.project = $('#fPro').value.trim(); F.supplier = $('#fSup').value.trim(); F.vendor = $('#fVen').value.trim(); F.catatan = $('#fCat').value.trim(); F.ppnPct = $('#fPpn').checked ? 11 : 0; F.ongkir = Math.max(0, num($('#fOng').value));
   F.items = [...document.querySelectorAll('#fItems tr')].map(tr => { const o = {}; tr.querySelectorAll('[data-f]').forEach(i => o[i.dataset.f] = i.value.trim()); return o; });
 }
 function sums(){
@@ -527,12 +550,13 @@ async function saveForm(status, btn){
   const items = F.items.filter(i => i.nama).map(i => ({nama:i.nama, qty:num(i.qty), satuan:i.satuan, harga:num(i.harga), diskon:num(i.diskon), ket:i.ket}));
   if(!F.no) return toast('No. PO wajib diisi.');
   if(S.pos.some(p => p.id !== F.id && String(p.no||'').trim().toLowerCase() === F.no.toLowerCase())) return toast('No. PO '+F.no+' sudah dipakai PO lain. Gunakan nomor yang berbeda.');
+  if(!F.kode) return toast('Pilih Kode project (Sofia atau Griya Espri).');
   if(!F.project || !F.supplier) return toast('Project dan Supplier wajib diisi.');
   if(!items.length) return toast('Isi minimal satu material.');
   if(items.some(i => i.qty <= 0)) return toast('Qty setiap material harus lebih dari 0.');
   const m = me(), now = Date.now(), old = F.id ? memPO(F.id) : null;
   if(!m.name) return toast('Isi nama Anda di profil dulu (klik nama di kanan atas).');
-  const d = {no:F.no, tanggal:F.tanggal, project:F.project, supplier:F.supplier, vendor:F.vendor, prioritas:F.prioritas, jenis:F.jenis, bank:F.bank, rek:F.rek, an:F.an, items, ppnPct:F.ppnPct, ongkir:F.ongkir, catatan:F.catatan, status,
+  const d = {no:F.no, tanggal:F.tanggal, kode:F.kode, project:F.project, supplier:F.supplier, vendor:F.vendor, prioritas:F.prioritas, jenis:F.jenis, bank:F.bank, rek:F.rek, an:F.an, items, ppnPct:F.ppnPct, ongkir:F.ongkir, catatan:F.catatan, status,
     step:0, approvals:[], knows:[], rejected:null, flow:[], knowers:[], knowIds:[],
     createdBy: old ? old.createdBy : S.me.id, createdAt: old ? old.createdAt : now, updatedAt: now,
     createdName: m.name, createdSig: okSig(m.sig) ? m.sig : ''};
@@ -556,7 +580,7 @@ function openView(po){
   if(canKnow(po)) acts += '<button class="btn p" data-act="know" data-id="'+id+'">Mengetahui</button>';
   if(done(po)) acts += '<button class="btn p" data-act="pdf" data-id="'+id+'">'+IC.dl+'Unduh PO (PDF)</button>';
   modal('<div class="chead" style="margin:0"><h2>'+esc(po.no)+'</h2>'+stPill(po)+'</div>'+
-    '<div class="kv"><div><small>Tanggal</small><b>'+esc(tgl(po.tanggal))+'</b></div><div><small>Project</small><b>'+esc(po.project)+'</b></div><div><small>Supplier</small><b>'+esc(po.supplier)+'</b></div><div><small>Vendor</small><b>'+esc(po.vendor||'-')+'</b></div><div><small>Prioritas</small><b>'+esc(po.prioritas||'-')+'</b></div><div><small>Jenis transaksi</small><b>'+esc(jenisOf(po))+'</b></div><div><small>Rekening supplier</small><b>'+esc(po.rek?[po.bank,po.rek].filter(Boolean).join(' ')+(po.an?' · a.n. '+po.an:''):'-')+'</b></div><div><small>Jumlah item</small><b>'+c.items.length+'</b></div></div>'+
+    '<div class="kv"><div><small>Tanggal</small><b>'+esc(tgl(po.tanggal))+'</b></div><div><small>Kode project</small><b>'+esc(kodeOf(po)||'-')+'</b></div><div><small>Project</small><b>'+esc(po.project)+'</b></div><div><small>Supplier</small><b>'+esc(po.supplier)+'</b></div><div><small>Vendor</small><b>'+esc(po.vendor||'-')+'</b></div><div><small>Prioritas</small><b>'+esc(po.prioritas||'-')+'</b></div><div><small>Jenis transaksi</small><b>'+esc(jenisOf(po))+'</b></div><div><small>Rekening supplier</small><b>'+esc(po.rek?[po.bank,po.rek].filter(Boolean).join(' ')+(po.an?' · a.n. '+po.an:''):'-')+'</b></div><div><small>Jumlah item</small><b>'+c.items.length+'</b></div></div>'+
     (po.rejected ? '<div class="note warn"><b>Alasan penolakan:</b> '+esc(po.rejected.reason||'-')+'</div>' : '')+
     '<div class="tw"><table><thead><tr><th>No</th><th>Nama material</th><th class="num">Qty</th><th>Satuan</th><th class="num">Harga satuan</th><th class="num">Diskon</th><th class="num">Jumlah</th><th>Keterangan</th></tr></thead><tbody>'+
     c.items.map((i,n) => '<tr><td>'+(n+1)+'</td><td>'+esc(i.nama)+'</td><td class="num">'+qtyf(i.qty)+'</td><td>'+esc(i.satuan)+'</td><td class="num">'+rp(i.harga)+'</td><td class="num">'+(num(i.diskon)?rp(i.diskon):'-')+'</td><td class="num">'+rp(i.jumlah)+'</td><td>'+esc(i.ket)+'</td></tr>').join('')+'</tbody></table></div>'+
@@ -669,7 +693,7 @@ function buildPDF(po){
   cap('Supplier',L+5,cy+6.5);font('bold',10.5,INK);doc.text(fit(po.supplier,po.vendor?36:cw2-10),L+5,cy+12.5);
   if(po.vendor){cap('Vendor',L+45,cy+6.5);font('bold',10.5,INK);doc.text(fit(po.vendor,cw2-50),L+45,cy+12.5)}
   if(po.rek){cap('Rekening pembayaran',L+5,cy+18);font('normal',8.5,INK);doc.text(fit([po.bank,po.rek].filter(Boolean).join('  ')+(po.an?'  ·  a.n. '+po.an:''),cw2-10),L+5,cy+22.8)}
-  [['Project',po.project,0,0],['Prioritas',po.prioritas||'-',1,0],['Jenis transaksi',jenisOf(po),0,1],['Jumlah item',String(c.items.length),1,1]].forEach(k=>{
+  [['Project',(kodeOf(po)?kodeOf(po)+' · ':'')+po.project,0,0],['Prioritas',po.prioritas||'-',1,0],['Jenis transaksi',jenisOf(po),0,1],['Jumlah item',String(c.items.length),1,1]].forEach(k=>{
     const x=rx+5+k[2]*42,y=cy+6.5+k[3]*11.5;cap(k[0],x,y);font('bold',9,INK);doc.text(fit(k[1],k[2]?30:38),x,y+5)});
   /* tabel */
   const Wc=[8,56,15,15,27,28,21],H=['No',(jenisOf(po)==='Material'||jenisOf(po)==='Inventaris')?'Nama Barang':'Uraian','Qty','Satuan','Harga Satuan','Jumlah','Keterangan'],X=[L];Wc.forEach(w=>X.push(X[X.length-1]+w));
@@ -729,6 +753,7 @@ document.addEventListener('click', e => {
   else if(a === 'logout'){ if(auth) auth.signOut(); else toast('Mode demo tidak memakai login.'); }
   else if(a === 'rkc'){ S.rk = b.dataset.k; render(); window.scrollTo(0,0); }
   else if(a === 'rkall'){ S.rk = ''; render(); }
+  else if(a === 'rkm'){ S.rm = b.dataset.m; render(); window.scrollTo(0,0); }
   else if(a === 'golist') location.hash = 'pengajuan';
   else if(a === 'goappr') location.hash = 'persetujuan';
   else if(a === 'new') openForm(null);
@@ -770,6 +795,7 @@ document.addEventListener('change', e => {
   else if(t.id === 'fJen' && F) sums();
   else if(t.id === 'rm'){ S.rm = t.value; render(); }
   else if(t.id === 'rk'){ S.rk = t.value; render(); }
+  else if(t.id === 'rkode'){ S.rkode = t.value; S.rk = ''; render(); }
   else if(t.id === 'fSup') fillRek();
   else if(t.id === 'fTgl' && F && !F.id && !F.noEdited){ $('#fNo').value = F.no = nextNo(t.value || today()); }
   else if(t.dataset.rm != null) W[t.dataset.k][+t.dataset.rm].modes[t.dataset.j] = t.value;
